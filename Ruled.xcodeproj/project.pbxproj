@@ -17,9 +17,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
-		7E570000000000000000AA01 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Signing.xcconfig; sourceTree = "<group>"; };
+		162A8FB330AC8F5B00EE40B9 /* Ruled.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Ruled.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		7E5700000000000000000002 /* RuledTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = RuledTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		162A8FB330AC8F5B00EE40B9 /* Ruled.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Ruled.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		7E570000000000000000AA01 /* Config/Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -71,7 +71,7 @@
 			children = (
 				162A8FB530AC8F5B00EE40B9 /* Ruled */,
 				7E5700000000000000000003 /* RuledTests */,
-				7E570000000000000000AA01 /* Signing.xcconfig */,
+				7E570000000000000000AA01 /* Config/Signing.xcconfig */,
 				162A8FB430AC8F5B00EE40B9 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -337,7 +337,7 @@
 		};
 		162A8FBF30AC8F5C00EE40B9 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 7E570000000000000000AA01 /* Signing.xcconfig */;
+			baseConfigurationReference = 7E570000000000000000AA01 /* Config/Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -345,6 +345,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_PREVIEWS = YES;
@@ -359,17 +360,16 @@
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Ruled/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Ruled";
+				INFOPLIST_KEY_CFBundleDisplayName = Ruled;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 docOogway. MIT License.";
-				ENABLE_HARDENED_RUNTIME = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.docoogway.Ruled;
-				PRODUCT_NAME = "Ruled";
+				PRODUCT_NAME = Ruled;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -382,7 +382,7 @@
 		};
 		162A8FC030AC8F5C00EE40B9 /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 7E570000000000000000AA01 /* Signing.xcconfig */;
+			baseConfigurationReference = 7E570000000000000000AA01 /* Config/Signing.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
@@ -390,6 +390,7 @@
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = YES;
+				ENABLE_HARDENED_RUNTIME = YES;
 				ENABLE_INCOMING_NETWORK_CONNECTIONS = NO;
 				ENABLE_OUTGOING_NETWORK_CONNECTIONS = NO;
 				ENABLE_PREVIEWS = YES;
@@ -404,17 +405,16 @@
 				ENABLE_USER_SELECTED_FILES = readwrite;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Ruled/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Ruled";
+				INFOPLIST_KEY_CFBundleDisplayName = Ruled;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.graphics-design";
 				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 docOogway. MIT License.";
-				ENABLE_HARDENED_RUNTIME = YES;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.docoogway.Ruled;
-				PRODUCT_NAME = "Ruled";
+				PRODUCT_NAME = Ruled;
 				STRING_CATALOG_GENERATE_SYMBOLS = YES;
 				SUPPORTED_PLATFORMS = macosx;
 				SWIFT_APPROACHABLE_CONCURRENCY = YES;
@@ -427,7 +427,7 @@
 		};
 		7E5700000000000000000009 /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 7E570000000000000000AA01 /* Signing.xcconfig */;
+			baseConfigurationReference = 7E570000000000000000AA01 /* Config/Signing.xcconfig */;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
@@ -448,7 +448,7 @@
 		};
 		7E570000000000000000000A /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 7E570000000000000000AA01 /* Signing.xcconfig */;
+			baseConfigurationReference = 7E570000000000000000AA01 /* Config/Signing.xcconfig */;
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;

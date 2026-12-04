@@ -61,6 +61,10 @@ struct PaperEditorView: View {
     @State private var snapToGrid = true
     @State private var showRulers = false
     @State private var showGlobalGrid = false
+    /// Zoom (1 = fit) and pan of the page in the canvas area.
+    @State private var viewport = CanvasViewport()
+    /// Size of the canvas area, for zooming from the toolbar and keeping the pan in range.
+    @State private var canvasArea: CGSize = .zero
     @State private var selection: Set<UUID> = []
     @State private var draft: PaperShape? = nil
     @State private var marquee: (start: CGPoint, current: CGPoint, additive: Bool)? = nil
@@ -118,10 +122,16 @@ struct PaperEditorView: View {
 
     // MARK: - Canvas
 
+    /// Points per mm at which the page fits the canvas area.
+    private func fitScale(in area: CGSize) -> CGFloat {
+        let mm = paper.sizeMM
+        return max(0.2, min((area.width - 48) / mm.width, (area.height - 48) / mm.height))
+    }
+
     private var canvas: some View {
         GeometryReader { geo in
             let paperMM = paper.sizeMM
-            let scale = max(0.5, min((geo.size.width - 48) / paperMM.width, (geo.size.height - 48) / paperMM.height))
+            let scale = fitScale(in: geo.size) * viewport.zoom
             PaperCanvas(sizeMM: paperMM, paper: displayedPaper, selection: selection, draft: draft,
                         marqueeMM: marqueeRect, showRulers: showRulers, showGlobalGrid: showGlobalGrid)
                 .frame(width: paperMM.width * scale, height: paperMM.height * scale)
@@ -132,8 +142,14 @@ struct PaperEditorView: View {
                         .onChanged { dragChanged($0, scale: scale) }
                         .onEnded { dragEnded($0, scale: scale) }
                 )
+                .offset(viewport.pan)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(CanvasEventCatcher { event, point in
+                    handleCanvasEvent(event, at: point, area: geo.size)
+                })
+                .onChange(of: geo.size, initial: true) { _, size in canvasArea = size }
         }
+        .clipped()
         .background(Color(nsColor: .underPageBackgroundColor))
         .focusable()
         .focusEffectDisabled()
@@ -158,6 +174,56 @@ struct PaperEditorView: View {
         .onCommand(#selector(NSText.paste(_:))) { pasteShapes() }
         .onCommand(#selector(NSResponder.selectAll(_:))) { selection = Set(paper.shapes.map(\.id)) }
         .focusedSceneValue(\.duplicateShapes, selection.isEmpty ? nil : { duplicateSelection() })
+    }
+
+    // MARK: - Zoom and pan
+
+    /// Pinch and ⌘-scroll zoom around the pointer; scrolling pans while zoomed in.
+    private func handleCanvasEvent(_ event: NSEvent, at point: CGPoint, area: CGSize) -> Bool {
+        let anchor = CGPoint(x: point.x - area.width / 2, y: point.y - area.height / 2)
+        switch event.type {
+        case .magnify:
+            setViewport(viewport.zoomed(to: viewport.zoom * (1 + event.magnification), around: anchor), area: area)
+            return true
+        case .scrollWheel:
+            if event.modifierFlags.contains(.command) {
+                let step = event.hasPreciseScrollingDeltas ? 0.01 : 0.08
+                setViewport(viewport.zoomed(to: viewport.zoom * exp(event.scrollingDeltaY * step), around: anchor), area: area)
+                return true
+            }
+            guard viewport.zoom > 1 else { return false }   // nothing to pan at fit size
+            let k: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+            var moved = viewport
+            moved.pan.width += event.scrollingDeltaX * k
+            moved.pan.height += event.scrollingDeltaY * k
+            setViewport(moved, area: area)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Applies a zoom/pan, keeping the page reachable. At fit size or below the page glides back
+    /// to the centre.
+    private func setViewport(_ new: CanvasViewport, area: CGSize) {
+        let s = fitScale(in: area) * new.zoom
+        let clamped = new.clamped(pageSize: CGSize(width: paper.sizeMM.width * s, height: paper.sizeMM.height * s))
+        if clamped.zoom <= 1 && viewport.pan != .zero {
+            viewport.zoom = clamped.zoom
+            withAnimation(.snappy(duration: 0.3)) { viewport.pan = .zero }
+        } else {
+            viewport = clamped
+        }
+    }
+
+    private func zoomStep(_ factor: CGFloat) {
+        withAnimation(.snappy(duration: 0.2)) {
+            setViewport(viewport.zoomed(to: viewport.zoom * factor, around: .zero), area: canvasArea)
+        }
+    }
+
+    private func zoomToFit() {
+        withAnimation(.snappy(duration: 0.3)) { viewport = CanvasViewport() }
     }
 
     private var marqueeRect: CGRect? {
@@ -312,6 +378,21 @@ struct PaperEditorView: View {
             }
             .pickerStyle(.segmented)
             .help("Select / move, or draw a shape")
+        }
+        ToolbarItem {
+            ControlGroup {
+                Button { zoomStep(1 / 1.25) } label: { Label("Zoom Out", systemImage: "minus.magnifyingglass") }
+                    .keyboardShortcut("-", modifiers: .command)
+                    .help("Zoom out (⌘−)")
+                Button { zoomToFit() } label: {
+                    Text("\(Int((viewport.zoom * 100).rounded()))%").monospacedDigit().frame(minWidth: 44)
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .help("Fit page to window (⌘0)")
+                Button { zoomStep(1.25) } label: { Label("Zoom In", systemImage: "plus.magnifyingglass") }
+                    .keyboardShortcut("=", modifiers: .command)
+                    .help("Zoom in (⌘+)")
+            }
         }
         ToolbarItem {
             Toggle(isOn: $snapToGrid) { Label("Snap to Grid", systemImage: "squareshape.split.3x3") }

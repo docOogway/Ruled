@@ -27,6 +27,8 @@ print or to use as a template in note-taking apps like GoodNotes or Notability.
   right); rectangles and ellipses can contain their own grid (squares, lined, columns or dots).
 - **Editing**: snap to grid; click, Shift-click or drag a box to select; drag to move; arrow keys
   to nudge; cut, copy, paste, duplicate; full undo and redo.
+- **Zoom and pan**: pinch, ⌘-scroll or ⌘+/⌘− zoom around the pointer (up to 800%); scroll to
+  pan while zoomed in; at fit size the page re-centres itself.
 - **Rulers** (⌘R): on-screen measurements of the page, the margins, the number of cells and the
   selected shape. They are never exported.
 - **Documents**: designs are saved as `.ruled` files, with autosave, Open Recent and versions.
@@ -56,6 +58,9 @@ print or to use as a template in note-taking apps like GoodNotes or Notability.
 | Action | Shortcut |
 |---|---|
 | Export PDF | ⌘E |
+| Zoom in / out | ⌘+ / ⌘−, pinch, or ⌘-scroll |
+| Fit page to window | ⌘0 |
+| Pan while zoomed in | Scroll (two fingers or mouse wheel) |
 | Rulers on/off | ⌘R |
 | Duplicate | ⌘D |
 | Cut / Copy / Paste | ⌘X / ⌘C / ⌘V |

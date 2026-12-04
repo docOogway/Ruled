@@ -312,3 +312,32 @@ struct LineStyleTests {
         #expect(box.contains(CGPoint(x: 50, y: 50), tolerance: 1))
     }
 }
+
+// MARK: - Zoom and pan
+
+struct ViewportTests {
+    @Test func zoomKeepsThePointUnderThePointerInPlace() {
+        let start = CanvasViewport(zoom: 1, pan: .zero)
+        let anchor = CGPoint(x: 100, y: -50)
+        let z = start.zoomed(to: 2, around: anchor)
+        // The page point that was under the anchor: (anchor - pan) / zoom, before and after.
+        let before = CGPoint(x: (anchor.x - start.pan.width) / start.zoom, y: (anchor.y - start.pan.height) / start.zoom)
+        let after = CGPoint(x: (anchor.x - z.pan.width) / z.zoom, y: (anchor.y - z.pan.height) / z.zoom)
+        #expect(abs(before.x - after.x) < 0.001 && abs(before.y - after.y) < 0.001)
+    }
+
+    @Test func zoomStaysInItsRange() {
+        #expect(CanvasViewport().zoomed(to: 100, around: .zero).zoom == CanvasViewport.zoomRange.upperBound)
+        #expect(CanvasViewport().zoomed(to: 0.01, around: .zero).zoom == CanvasViewport.zoomRange.lowerBound)
+    }
+
+    @Test func fitSizeOrSmallerIsCentred() {
+        let v = CanvasViewport(zoom: 0.8, pan: CGSize(width: 120, height: -40)).clamped(pageSize: CGSize(width: 500, height: 700))
+        #expect(v.pan == .zero)
+    }
+
+    @Test func panningStopsBeforeThePageIsLost() {
+        let v = CanvasViewport(zoom: 3, pan: CGSize(width: 5000, height: -5000)).clamped(pageSize: CGSize(width: 1500, height: 2100))
+        #expect(v.pan == CGSize(width: 750, height: -1050))
+    }
+}
