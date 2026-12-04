@@ -1,0 +1,91 @@
+# Ruled
+
+**Design your own paper on the Mac and export it as a print-ready PDF.**
+
+Ruled is a small, focused macOS app for making custom paper: grids, lined sheets, dot grids,
+isometric or hexagon paper, planner layouts with boxes and dividers. Pick a size, set the grid
+in millimetres, draw a few shapes, and export a vector PDF at the exact paper size, ready to
+print or to use as a template in note-taking apps like GoodNotes or Notability.
+
+## Features
+
+- **Paper**: A3, A4, A5, US Letter or any custom size; portrait or landscape; any colour, plus a
+  one-click dark-paper preset.
+- **Grids**: squares, dots, lined, rectangles, isometric (adjustable angle), triangles, hexagons
+  and polar. Spacing, row height, margins, line width and colour are all set in mm. The grid only
+  uses whole cells and is centred inside the margins.
+- **Shapes**: lines, rectangles (with rounded corners) and ellipses, drawn with the mouse, with
+  line colour, line width and fill.
+- **Editing**: snap to grid; click, Shift-click or drag a box to select; drag to move; arrow keys
+  to nudge; cut, copy, paste, duplicate; full undo and redo.
+- **Rulers** (⌘R): on-screen measurements of the page, the margins, the number of cells and the
+  selected shape. They are never exported.
+- **Documents**: designs are saved as `.ruled` files, with autosave, Open Recent and versions.
+- **Export** (⌘E, or the toolbar button): a vector PDF at the real paper size
+  (1 mm = 72/25.4 pt).
+
+## Requirements
+
+- macOS 26.5 or later
+- Xcode 26 or later to build
+
+## Building
+
+1. Clone the repository and open `Ruled.xcodeproj`.
+2. To sign with your own Apple Developer team, create `Config/Local.xcconfig`. It is ignored by
+   git. Put your team ID in it:
+
+   ```
+   DEVELOPMENT_TEAM = YOURTEAMID
+   ```
+
+   Without it, choose a team in Xcode when asked, or build with signing disabled.
+3. Build and run (⌘R). Run the tests with ⌘U.
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+|---|---|
+| Export PDF | ⌘E |
+| Rulers on/off | ⌘R |
+| Duplicate | ⌘D |
+| Cut / Copy / Paste | ⌘X / ⌘C / ⌘V |
+| Select all | ⌘A |
+| Delete selection | Delete |
+| Nudge 1 mm (Shift: 5 mm) | Arrow keys |
+| Deselect | Esc |
+
+## File format
+
+A `.ruled` file is plain JSON: paper size and colour, grid settings, and a list of shapes, with
+all positions in millimetres from the top-left corner. Colours are stored as sRGB components.
+
+## Project layout
+
+```
+Ruled/
+  RuledApp.swift          App entry point (document-based)
+  Paper.swift             Data model, colours, .ruled document type
+  PaperRenderer.swift     Grid and shape drawing, snapping, PDF export
+  PaperMeasurements.swift On-screen rulers
+  PaperEditorView.swift   Canvas, selection, keyboard, clipboard, toolbar
+  PaperSidebar.swift      Paper, grid and shape settings
+RuledTests/               Swift Testing unit tests
+Config/Signing.xcconfig   Optional local signing settings
+```
+
+## Contributing
+
+Issues and pull requests are welcome. Please keep the app small and focused on designing paper.
+
+## AI usage
+
+Ruled was built with substantial help from an AI coding assistant, Claude by Anthropic, used
+through Claude Code. Most of the code, the tests and this README were written by the assistant
+under the author's direction. The author decided what to build and how it should work, reviewed
+the changes, and tested the app. Please review and test the code as you would any other
+contribution, and report anything that doesn't work as expected.
+
+## License
+
+Released under the [MIT License](LICENSE).

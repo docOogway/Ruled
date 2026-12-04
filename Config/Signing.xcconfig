@@ -1,0 +1,10 @@
+// Signing for local builds.
+//
+// Your Apple Developer Team ID is not committed. To sign builds with your team, create
+// Config/Local.xcconfig (ignored by git) containing:
+//
+//     DEVELOPMENT_TEAM = YOURTEAMID
+//
+// Without it, Xcode asks you to choose a team (or you can build with signing disabled).
+
+#include? "Local.xcconfig"

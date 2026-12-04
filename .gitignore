@@ -1,0 +1,9 @@
+# Xcode per-user state and build output
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.DS_Store
+
+# Local signing settings (your team ID)
+Config/Local.xcconfig
