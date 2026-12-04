@@ -21,7 +21,9 @@ enum PaperRenderer {
         let g = paper.grid, size = sizeMM ?? paper.sizeMM
         let stepX = CGFloat(max(1, g.spacingMM)), stepY = CGFloat(max(1, g.rowStepMM))
         let w = max(0, size.width - 2 * g.marginHMM), h = max(0, size.height - 2 * g.marginVMM)
-        let cols = Int(floor(w / stepX + 0.0001)), rows = Int(floor(h / stepY + 0.0001))
+        // Capped as a last line of defence (loading already clamps sizes and spacing).
+        let cols = Int(min(5000, max(0, floor(w / stepX + 0.0001))))
+        let rows = Int(min(5000, max(0, floor(h / stepY + 0.0001))))
         return Layout(originX: g.marginHMM + (w - CGFloat(cols) * stepX) / 2,
                       originY: g.marginVMM + (h - CGFloat(rows) * stepY) / 2,
                       stepX: stepX, stepY: stepY, cols: cols, rows: rows)
@@ -35,14 +37,16 @@ enum PaperRenderer {
         return CGPoint(x: x, y: l.originY + ((p.y - l.originY) / l.stepY).rounded() * l.stepY)
     }
 
-    static func draw(_ paper: Paper, in context: inout GraphicsContext, size: CGSize,
+    /// `forScreen` keeps hairlines visible on screen (minimum 0.3 pt grid / 0.5 pt shapes);
+    /// the PDF uses the exact widths from the settings.
+    static func draw(_ paper: Paper, in context: inout GraphicsContext, size: CGSize, forScreen: Bool = false,
                      sizeMM: CGSize? = nil, selection: Set<UUID> = [], draft: PaperShape? = nil) {
         let mmSize = sizeMM ?? paper.sizeMM
         let scale = size.width / mmSize.width
-        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper.color))
-        drawGrid(paper, sizeMM: mmSize, in: &context, scale: scale)
+        context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper.color.color))
+        drawGrid(paper, sizeMM: mmSize, in: &context, scale: scale, forScreen: forScreen)
         for shape in paper.shapes + (draft.map { [$0] } ?? []) {
-            drawShape(shape, in: &context, scale: scale)
+            drawShape(shape, in: &context, scale: scale, forScreen: forScreen)
         }
         for s in paper.shapes where selection.contains(s.id) {
             let r = s.rect.applying(CGAffineTransform(scaleX: scale, y: scale)).insetBy(dx: -4, dy: -4)
@@ -50,15 +54,16 @@ enum PaperRenderer {
         }
     }
 
-    static func drawShape(_ s: PaperShape, in context: inout GraphicsContext, scale: CGFloat) {
-        let style = StrokeStyle(lineWidth: max(0.5, s.lineWidthMM * scale), lineCap: .round, lineJoin: .round)
+    static func drawShape(_ s: PaperShape, in context: inout GraphicsContext, scale: CGFloat, forScreen: Bool = false) {
+        let exact = s.lineWidthMM * scale
+        let style = StrokeStyle(lineWidth: forScreen ? max(0.5, exact) : exact, lineCap: .round, lineJoin: .round)
         let path: Path
         switch s.kind {
         case .line:
             var p = Path()
             p.move(to: CGPoint(x: s.start.x * scale, y: s.start.y * scale))
             p.addLine(to: CGPoint(x: s.end.x * scale, y: s.end.y * scale))
-            context.stroke(p, with: .color(s.strokeColor), style: style)
+            context.stroke(p, with: .color(s.strokeColor.color), style: style)
             return
         case .rectangle:
             let r = s.rect.applying(CGAffineTransform(scaleX: scale, y: scale))
@@ -68,13 +73,14 @@ enum PaperRenderer {
         case .ellipse:
             path = Path(ellipseIn: s.rect.applying(CGAffineTransform(scaleX: scale, y: scale)))
         }
-        if let fill = s.fillColor { context.fill(path, with: .color(fill)) }
-        context.stroke(path, with: .color(s.strokeColor), style: style)
+        if let fill = s.fillColor { context.fill(path, with: .color(fill.color)) }
+        context.stroke(path, with: .color(s.strokeColor.color), style: style)
     }
 
     // MARK: - Grid
 
-    static func drawGrid(_ paper: Paper, sizeMM: CGSize, in context: inout GraphicsContext, scale: CGFloat) {
+    static func drawGrid(_ paper: Paper, sizeMM: CGSize, in context: inout GraphicsContext, scale: CGFloat,
+                         forScreen: Bool = false) {
         let g = paper.grid
         guard g.style != .none else { return }
         let l = layout(paper, sizeMM: sizeMM)
@@ -82,7 +88,8 @@ enum PaperRenderer {
         let sx = l.stepX * scale, sy = l.stepY * scale
         let minX = l.originX * scale, minY = l.originY * scale
         let maxX = minX + CGFloat(l.cols) * sx, maxY = minY + CGFloat(l.rows) * sy
-        let width = max(0.3, g.lineWidthMM * scale)
+        let width = forScreen ? max(0.3, g.lineWidthMM * scale) : g.lineWidthMM * scale
+        let ink = g.color.color
         let stroke = StrokeStyle(lineWidth: width, lineCap: .square)
         var path = Path()
 
@@ -100,7 +107,7 @@ enum PaperRenderer {
                 let y = minY + CGFloat(r) * sy
                 path.move(to: CGPoint(x: minX, y: y)); path.addLine(to: CGPoint(x: maxX, y: y))
             }
-            context.stroke(path, with: .color(g.color), style: stroke)
+            context.stroke(path, with: .color(ink), style: stroke)
         case .dots:
             for c in 0...l.cols {
                 for r in 0...l.rows {
@@ -108,7 +115,7 @@ enum PaperRenderer {
                     path.addEllipse(in: CGRect(x: x - width, y: y - width, width: width * 2, height: width * 2))
                 }
             }
-            context.fill(path, with: .color(g.color))
+            context.fill(path, with: .color(ink))
         case .isometric, .triangles, .hexagons, .polar:
             let size = sizeMM
             let clip = CGRect(x: g.marginHMM * scale, y: g.marginVMM * scale,
@@ -117,7 +124,7 @@ enum PaperRenderer {
             path = patternPath(g, in: clip, step: sx, origin: CGPoint(x: minX, y: minY))
             context.drawLayer { layer in
                 layer.clip(to: Path(clip))
-                layer.stroke(path, with: .color(g.color), style: StrokeStyle(lineWidth: width))
+                layer.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: width))
             }
         }
     }
@@ -191,8 +198,8 @@ enum PaperRenderer {
 
     // MARK: - PDF
 
-    /// Vector PDF at the paper's real size (1 mm = 72 / 25.4 pt).
-    static func pdfData(for paper: Paper) -> Data? {
+    /// Vector PDF at the paper's real size (1 mm = 72 / 25.4 pt), with exact line widths.
+    static func pdfData(for paper: Paper, title: String = "Paper") -> Data? {
         let pt = CGSize(width: paper.sizeMM.width * 72 / 25.4, height: paper.sizeMM.height * 72 / 25.4)
         let renderer = ImageRenderer(content:
             Canvas { context, size in draw(paper, in: &context, size: size) }
@@ -201,7 +208,10 @@ enum PaperRenderer {
         let data = NSMutableData()
         var box = CGRect(origin: .zero, size: pt)
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
-              let pdf = CGContext(consumer: consumer, mediaBox: &box, nil) else { return nil }
+              let pdf = CGContext(consumer: consumer, mediaBox: &box, [
+                  kCGPDFContextTitle as String: title,
+                  kCGPDFContextCreator as String: "Ruled"
+              ] as CFDictionary) else { return nil }
         renderer.render { _, renderIn in
             pdf.beginPDFPage(nil)
             renderIn(pdf)

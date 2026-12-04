@@ -26,8 +26,7 @@
 			<string>Ruled Paper</string>
 			<key>UTTypeConformsTo</key>
 			<array>
-				<string>public.data</string>
-				<string>public.content</string>
+				<string>public.json</string>
 			</array>
 			<key>UTTypeTagSpecification</key>
 			<dict>

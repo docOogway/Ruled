@@ -3,7 +3,8 @@
 //  Ruled
 //
 //  Debug rulers (screen only, never exported): page width and height, the margins to the grid's
-//  bottom-right corner, the number of whole cells, and the size of the selected or drawn shape.
+//  bottom-right corner, the number of whole cells (row/column grids) or the size of the patterned
+//  area (isometric, triangles, hexagons, polar), and the size of the selected or drawn shape.
 //
 
 import SwiftUI
@@ -12,32 +13,45 @@ extension PaperRenderer {
     static func drawMeasurements(_ paper: Paper, sizeMM: CGSize, target: PaperShape?,
                                  in context: inout GraphicsContext, size: CGSize) {
         let scale = size.width / sizeMM.width
-        let ink = paper.isDark ? Color(red: 0.55, green: 0.8, blue: 1) : Color(red: 0, green: 0.42, blue: 0.8)
+        // Readable on the actual paper colour (also a custom dark one).
+        let ink = paper.looksDark ? Color(red: 0.55, green: 0.8, blue: 1) : Color(red: 0, green: 0.42, blue: 0.8)
+        let bg = paper.color.color
+        let g = paper.grid
         let l = layout(paper, sizeMM: sizeMM)
-        let hasGrid = paper.grid.style != .none && l.cols > 0 && l.rows > 0
-        let topY = hasGrid ? max(8, l.originY * scale / 2) : 10
-        let leftX = hasGrid ? max(8, l.originX * scale / 2) : 10
+        let rowGrid = g.style.isRectangular && l.cols > 0 && l.rows > 0
+        let patternGrid = g.style != .none && !g.style.isRectangular
+        // Where the grid starts (mm): whole cells for row/column grids, the margins for patterns.
+        let startX = rowGrid ? l.originX : g.marginHMM, startY = rowGrid ? l.originY : g.marginVMM
+        let hasGrid = rowGrid || patternGrid
+        let topY = hasGrid ? max(8, startY * scale / 2) : 10
+        let leftX = hasGrid ? max(8, startX * scale / 2) : 10
 
         // Page size.
         arrow(&context, CGPoint(x: 0, y: topY), CGPoint(x: size.width, y: topY),
-              String(format: "%.0f mm", sizeMM.width), ink, paper.color)
+              mm(sizeMM.width) + " mm", ink, bg)
         arrow(&context, CGPoint(x: leftX, y: 0), CGPoint(x: leftX, y: size.height),
-              String(format: "%.0f mm", sizeMM.height), ink, paper.color)
+              mm(sizeMM.height) + " mm", ink, bg)
 
-        // Margins from the grid's bottom-right corner, and the cell count.
+        // Margins from the grid's bottom-right corner, and the cell count / patterned area.
         if hasGrid {
-            let gx = l.originX + CGFloat(l.cols) * l.stepX, gy = l.originY + CGFloat(l.rows) * l.stepY
+            let gx = rowGrid ? l.originX + CGFloat(l.cols) * l.stepX : sizeMM.width - g.marginHMM
+            let gy = rowGrid ? l.originY + CGFloat(l.rows) * l.stepY : sizeMM.height - g.marginVMM
             let corner = CGPoint(x: gx * scale, y: gy * scale)
             // Offset the two margin arrows away from the corner (about 2.5 cells) so they don't meet.
             let upY = corner.y - max(18, 2.5 * l.stepY * scale)
             let leftX = corner.x - max(18, 2.5 * l.stepX * scale)
             arrow(&context, CGPoint(x: corner.x, y: upY), CGPoint(x: size.width, y: upY),
-                  String(format: "%.1f", sizeMM.width - gx), ink, paper.color)
+                  String(format: "%.1f", sizeMM.width - gx), ink, bg)
             arrow(&context, CGPoint(x: leftX, y: corner.y), CGPoint(x: leftX, y: size.height),
-                  String(format: "%.1f", sizeMM.height - gy), ink, paper.color)
-            let cells = paper.grid.style == .lined ? "\(l.rows) ROWS" : "\(l.cols) COLS × \(l.rows) ROWS"
+                  String(format: "%.1f", sizeMM.height - gy), ink, bg)
+            let cells: String
+            if patternGrid {
+                cells = "AREA " + mm(gx - g.marginHMM) + " × " + mm(gy - g.marginVMM) + " MM"
+            } else {
+                cells = g.style == .lined ? "\(l.rows) ROWS" : "\(l.cols) COLS × \(l.rows) ROWS"
+            }
             label(&context, cells, at: CGPoint(x: size.width / 2, y: min(size.height - 9, (corner.y + size.height) / 2)),
-                  ink, paper.color)
+                  ink, bg)
         }
 
         // Selected or draft shape.
@@ -50,18 +64,24 @@ extension PaperRenderer {
             let len = max(1, hypot(p2.x - p1.x, p2.y - p1.y))
             let n = CGPoint(x: -(p2.y - p1.y) / len * gap, y: (p2.x - p1.x) / len * gap)
             arrow(&context, CGPoint(x: p1.x + n.x, y: p1.y + n.y), CGPoint(x: p2.x + n.x, y: p2.y + n.y),
-                  String(format: "%.1f", hypot(s.end.x - s.start.x, s.end.y - s.start.y)), ink, paper.color)
+                  String(format: "%.1f", hypot(s.end.x - s.start.x, s.end.y - s.start.y)), ink, bg)
         case .rectangle, .ellipse:
             let prefix = s.kind == .ellipse && abs(r.width - r.height) < 0.05 ? "Ø" : ""
             arrow(&context, CGPoint(x: r.minX * scale, y: r.minY * scale - gap),
                   CGPoint(x: r.maxX * scale, y: r.minY * scale - gap),
-                  prefix + String(format: "%.1f", r.width), ink, paper.color)
+                  prefix + String(format: "%.1f", r.width), ink, bg)
             if prefix.isEmpty {
                 arrow(&context, CGPoint(x: r.maxX * scale + gap, y: r.minY * scale),
                       CGPoint(x: r.maxX * scale + gap, y: r.maxY * scale),
-                      String(format: "%.1f", r.height), ink, paper.color)
+                      String(format: "%.1f", r.height), ink, bg)
             }
         }
+    }
+
+    /// Millimetres with up to one decimal (215.9, 210).
+    private static func mm(_ v: CGFloat) -> String {
+        let rounded = (v * 10).rounded() / 10
+        return rounded == rounded.rounded() ? String(format: "%.0f", rounded) : String(format: "%.1f", rounded)
     }
 
     /// Dimension line with arrowheads at both ends and a label in the middle.

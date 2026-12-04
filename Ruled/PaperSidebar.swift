@@ -25,15 +25,21 @@ struct PaperSidebar: View {
                     ForEach(PaperSize.allCases) { Text($0.rawValue).tag($0) }
                 }
                 if paper.size == .custom {
-                    mmField("Width", $paper.customWidthMM, 20...1000, 1)
-                    mmField("Height", $paper.customHeightMM, 20...1000, 1)
+                    mmField("Width", $paper.customWidthMM, Limits.paperMM, 1)
+                    mmField("Height", $paper.customHeightMM, Limits.paperMM, 1)
                 }
                 Toggle("Landscape", isOn: $paper.landscape)
                 Toggle("Dark paper", isOn: Binding(
                     get: { paper.isDark },
                     set: { dark in withAnimation(.easeInOut(duration: 0.25)) { paper.applyPreset(dark: dark) } }
                 ))
-                ColorPicker("Colour", selection: $paper.color, supportsOpacity: false)
+                ColorPicker("Colour", selection: Binding(
+                    get: { paper.color.color },
+                    set: {
+                        paper.color = RGBA($0)
+                        paper.isDark = paper.looksDark   // keep the Dark paper toggle honest
+                    }
+                ), supportsOpacity: false)
             }
 
             Section("Grid") {
@@ -41,16 +47,16 @@ struct PaperSidebar: View {
                     ForEach(GridStyle.allCases) { Text($0.rawValue).tag($0) }
                 }
                 if paper.grid.style != .none {
-                    mmField(paper.grid.style == .lined ? "Column" : "Spacing", $paper.grid.spacingMM, 1...100, 0.5)
+                    mmField(paper.grid.style == .lined ? "Column" : "Spacing", $paper.grid.spacingMM, Limits.spacingMM, 0.5)
                     if paper.grid.style == .rectangles || paper.grid.style == .lined {
-                        mmField("Row height", $paper.grid.rowSpacingMM, 1...100, 0.5)
+                        mmField("Row height", $paper.grid.rowSpacingMM, Limits.spacingMM, 0.5)
                     }
-                    mmField("Margin left/right", $paper.grid.marginHMM, 0...100, 1)
-                    mmField("Margin top/bottom", $paper.grid.marginVMM, 0...100, 1)
-                    mmField("Line width", $paper.grid.lineWidthMM, 0.05...3, 0.05)
-                    ColorPicker("Colour", selection: $paper.grid.color)
+                    mmField("Margin left/right", $paper.grid.marginHMM, Limits.marginMM, 1)
+                    mmField("Margin top/bottom", $paper.grid.marginVMM, Limits.marginMM, 1)
+                    mmField("Line width", $paper.grid.lineWidthMM, Limits.gridLineMM, 0.05)
+                    ColorPicker("Colour", selection: rgba($paper.grid.color))
                     if paper.grid.style == .isometric {
-                        mmField("Angle (°)", $paper.grid.isoAngleDeg, 10...75, 1)
+                        mmField("Angle (°)", $paper.grid.isoAngleDeg, Limits.isoAngle, 1)
                         Toggle("Vertical lines", isOn: $paper.grid.isoVerticals)
                     }
                 }
@@ -86,23 +92,28 @@ struct PaperSidebar: View {
 
     @ViewBuilder
     private func shapeControls(_ shape: Binding<PaperShape>) -> some View {
-        ColorPicker("Line colour", selection: shape.strokeColor)
-        mmField("Line width", shape.lineWidthMM, 0.05...10, 0.05)
+        ColorPicker("Line colour", selection: rgba(shape.strokeColor))
+        mmField("Line width", shape.lineWidthMM, Limits.shapeLineMM, 0.05)
         if shape.wrappedValue.kind != .line || shape.wrappedValue.id == defaults.id {
             Toggle("Fill", isOn: Binding(
                 get: { shape.wrappedValue.fillColor != nil },
-                set: { shape.wrappedValue.fillColor = $0 ? Color(white: 0.92) : nil }
+                set: { shape.wrappedValue.fillColor = $0 ? RGBA(hex: 0xEBEBEB) : nil }
             ))
             if shape.wrappedValue.fillColor != nil {
                 ColorPicker("Fill colour", selection: Binding(
-                    get: { shape.wrappedValue.fillColor ?? .clear },
-                    set: { shape.wrappedValue.fillColor = $0 }
+                    get: { shape.wrappedValue.fillColor?.color ?? .clear },
+                    set: { shape.wrappedValue.fillColor = RGBA($0) }
                 ))
             }
         }
         if shape.wrappedValue.kind == .rectangle || shape.wrappedValue.id == defaults.id {
-            mmField("Corner radius", shape.cornerRadiusMM, 0...50, 0.5)
+            mmField("Corner radius", shape.cornerRadiusMM, Limits.cornerMM, 0.5)
         }
+    }
+
+    /// A colour picker binding onto a stored RGBA value.
+    private func rgba(_ value: Binding<RGBA>) -> Binding<Color> {
+        Binding(get: { value.wrappedValue.color }, set: { value.wrappedValue = RGBA($0) })
     }
 
     /// Number field in mm with a stepper.

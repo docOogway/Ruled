@@ -1,0 +1,28 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The project needs Xcode 26 (default actor isolation, Swift Testing). Use the newest
+      # Xcode 26 installed on the runner.
+      - name: Select Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XCODE" ]; then sudo xcode-select -s "$XCODE"; fi
+          xcodebuild -version
+
+      - name: Build and test
+        run: |
+          xcodebuild test \
+            -project Ruled.xcodeproj \
+            -scheme Ruled \
+            -destination 'platform=macOS' \
+            CODE_SIGNING_ALLOWED=NO

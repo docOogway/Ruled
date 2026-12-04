@@ -34,7 +34,8 @@ struct PaperCanvas: View, Animatable {
 
     var body: some View {
         Canvas { context, size in
-            PaperRenderer.draw(paper, in: &context, size: size, sizeMM: sizeMM, selection: selection, draft: draft)
+            PaperRenderer.draw(paper, in: &context, size: size, forScreen: true, sizeMM: sizeMM,
+                               selection: selection, draft: draft)
             let scale = size.width / sizeMM.width
             if let m = marqueeMM {
                 let r = m.applying(CGAffineTransform(scaleX: scale, y: scale))
@@ -68,6 +69,8 @@ struct PaperEditorView: View {
     /// How many times the current clipboard was pasted (each paste lands one step further).
     @State private var pasteOffsetSteps = 0
     @State private var defaults = PaperShape(kind: .line, start: .zero, end: .zero)
+    @State private var exportFile: PDFFile? = nil
+    @State private var exportError: String? = nil
     @FocusState private var canvasFocused: Bool
 
     private var paper: Paper { document.paper }
@@ -88,9 +91,25 @@ struct PaperEditorView: View {
                 .frame(width: 290)
         }
         .toolbar { toolbar }
-        .onChange(of: paper.isDark) { _, dark in
-            // New shapes follow the paper: dark ink on light paper, light ink on dark paper.
+        .onChange(of: paper.looksDark, initial: true) { _, dark in
+            // New shapes follow the paper (also when a dark document is opened):
+            // dark ink on light paper, light ink on dark paper.
             defaults.strokeColor = dark ? Paper.darkInkColor : Paper.lightInkColor
+        }
+        .onChange(of: paper.shapes.map(\.id)) { _, ids in
+            // Undo / redo can remove shapes; never keep selecting shapes that no longer exist.
+            let existing = Set(ids)
+            if !selection.isSubset(of: existing) { selection.formIntersection(existing) }
+        }
+        .fileExporter(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } }),
+                      document: exportFile, contentType: .pdf, defaultFilename: documentName) { result in
+            if case .failure(let error) = result { exportError = error.localizedDescription }
+            exportFile = nil
+        }
+        .alert("Couldn't export the PDF", isPresented: Binding(get: { exportError != nil }, set: { if !$0 { exportError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(exportError ?? "")
         }
     }
 
@@ -261,12 +280,18 @@ struct PaperEditorView: View {
         guard !shapes.isEmpty else { return }
         let step = paper.grid.style.isRectangular ? CGFloat(paper.grid.spacingMM) : 5
         let d = CGSize(width: step * CGFloat(offsetSteps), height: step * CGFloat(offsetSteps))
-        let copies = shapes.map { shape -> PaperShape in
+        var copies = shapes.map { shape -> PaperShape in
             var copy = shape
             copy.id = UUID()
             copy.offset(by: d)
             return copy
         }
+        // Keep the copies on the page: pull them back inside if the offset pushed them off.
+        let bounds = copies.reduce(CGRect.null) { $0.union($1.rect) }
+        let page = paper.sizeMM
+        let back = CGSize(width: bounds.maxX > page.width ? max(-bounds.minX, page.width - bounds.maxX) : 0,
+                          height: bounds.maxY > page.height ? max(-bounds.minY, page.height - bounds.maxY) : 0)
+        if back != .zero { for i in copies.indices { copies[i].offset(by: back) } }
         document.paper.shapes.append(contentsOf: copies)
         selection = Set(copies.map(\.id))
     }
@@ -301,14 +326,25 @@ struct PaperEditorView: View {
         }
     }
 
+    private var documentName: String { fileURL?.deletingPathExtension().lastPathComponent ?? "Paper" }
+
+    /// Opens the save sheet on this window; errors are shown in an alert.
     private func exportPDF() {
-        guard let data = PaperRenderer.pdfData(for: paper) else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.pdf]
-        panel.nameFieldStringValue = (fileURL?.deletingPathExtension().lastPathComponent ?? "Paper") + ".pdf"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try data.write(to: url) } catch { NSSound.beep() }
+        guard let data = PaperRenderer.pdfData(for: paper, title: documentName) else {
+            exportError = "The PDF could not be created."
+            return
+        }
+        exportFile = PDFFile(data: data)
     }
+}
+
+/// A rendered PDF for the save sheet.
+nonisolated struct PDFFile: FileDocument {
+    static var readableContentTypes: [UTType] { [.pdf] }
+    let data: Data
+    init(data: Data) { self.data = data }
+    init(configuration: ReadConfiguration) throws { data = configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
 // MARK: - Duplicate menu command

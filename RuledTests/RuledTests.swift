@@ -82,7 +82,7 @@ struct DocumentTests {
         paper.applyPreset(dark: true)
         paper.grid.style = .isometric
         paper.shapes = [PaperShape(kind: .rectangle, start: CGPoint(x: 10, y: 10), end: CGPoint(x: 50, y: 30),
-                                   strokeColor: .red, fillColor: Color(white: 0.9), cornerRadiusMM: 2)]
+                                   strokeColor: RGBA(hex: 0xFF0000), fillColor: RGBA(hex: 0xE6E6E6), cornerRadiusMM: 2)]
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let first = try encoder.encode(paper)
@@ -107,5 +107,110 @@ struct ShapeTests {
         r.offset(by: CGSize(width: 10, height: 20))
         #expect(r.start == CGPoint(x: 11, y: 22))
         #expect(r.end == CGPoint(x: 13, y: 24))
+    }
+}
+
+// MARK: - Review fixes
+
+/// Collects the line widths ("w" operators) used in a PDF's first page.
+private func pdfLineWidths(_ data: Data) -> [CGFloat] {
+    guard let provider = CGDataProvider(data: data as CFData), let doc = CGPDFDocument(provider),
+          let page = doc.page(at: 1), let table = CGPDFOperatorTableCreate() else { return [] }
+    final class Box { var widths: [CGFloat] = [] }
+    let box = Box()
+    CGPDFOperatorTableSetCallback(table, "w") { scanner, info in
+        var value: CGPDFReal = 0
+        if CGPDFScannerPopNumber(scanner, &value), let info {
+            Unmanaged<Box>.fromOpaque(info).takeUnretainedValue().widths.append(value)
+        }
+    }
+    let stream = CGPDFContentStreamCreateWithPage(page)
+    let scanner = CGPDFScannerCreate(stream, table, Unmanaged.passUnretained(box).toOpaque())
+    CGPDFScannerScan(scanner)
+    CGPDFScannerRelease(scanner)
+    CGPDFContentStreamRelease(stream)
+    CGPDFOperatorTableRelease(table)
+    return box.widths
+}
+
+struct ExportWidthTests {
+    @Test func thinLinesExportAtTheirExactWidth() throws {
+        var paper = Paper()
+        paper.grid.style = .squares
+        paper.grid.lineWidthMM = 0.05
+        paper.shapes = [PaperShape(kind: .line, start: CGPoint(x: 20, y: 20), end: CGPoint(x: 100, y: 20), lineWidthMM: 0.05)]
+        let data = try #require(PaperRenderer.pdfData(for: paper))
+        let widths = pdfLineWidths(data)
+        let expected = 0.05 * 72 / 25.4   // 0.142 pt
+        #expect(!widths.isEmpty)
+        #expect(widths.allSatisfy { abs($0 - expected) < 0.01 }, "widths: \(widths)")
+    }
+}
+
+struct HitTestTests {
+    let frame = PaperShape(kind: .rectangle, start: CGPoint(x: 10, y: 10), end: CGPoint(x: 190, y: 280))
+
+    @Test func unfilledRectangleOnlyRespondsNearItsOutline() {
+        #expect(!frame.contains(CGPoint(x: 100, y: 100), tolerance: 1))
+        #expect(frame.contains(CGPoint(x: 10.5, y: 100), tolerance: 1))
+    }
+
+    @Test func filledRectangleRespondsInside() {
+        var filled = frame
+        filled.fillColor = RGBA(hex: 0xEEEEEE)
+        #expect(filled.contains(CGPoint(x: 100, y: 100), tolerance: 1))
+    }
+
+    @Test func ellipseIgnoresTheCornersOfItsBox() {
+        var circle = PaperShape(kind: .ellipse, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 100, y: 100))
+        circle.fillColor = RGBA(hex: 0xEEEEEE)
+        #expect(!circle.contains(CGPoint(x: 3, y: 3), tolerance: 1))
+        #expect(circle.contains(CGPoint(x: 50, y: 50), tolerance: 1))
+    }
+}
+
+struct LoadingTests {
+    private func load(_ json: String) throws -> Paper {
+        try JSONDecoder().decode(Paper.self, from: Data(json.utf8))
+    }
+
+    @Test func missingFieldsFallBackToDefaults() throws {
+        let p = try load(#"{"shapes":[{"kind":"Line","start":[0,0],"end":[10,10]}]}"#)
+        #expect(p.size == .a4)
+        #expect(p.grid.style == .squares)
+        #expect(p.shapes.count == 1)
+        #expect(p.shapes[0].lineWidthMM == 0.4)
+    }
+
+    @Test func unknownValuesFromNewerVersionsAreTolerated() throws {
+        let p = try load(#"{"version":9,"grid":{"style":"Spirals"},"shapes":[{"kind":"Star","start":[0,0],"end":[1,1]},{"kind":"Ellipse","start":[0,0],"end":[5,5]}]}"#)
+        #expect(p.grid.style == .squares)
+        #expect(p.shapes.map(\.kind) == [.ellipse])
+    }
+
+    @Test func absurdValuesAreClamped() throws {
+        let p = try load(#"{"size":"Custom","customWidthMM":1e300,"customHeightMM":-5,"grid":{"spacingMM":0,"lineWidthMM":99}}"#)
+        #expect(p.customWidthMM == Limits.paperMM.upperBound)
+        #expect(p.customHeightMM == Limits.paperMM.lowerBound)
+        #expect(p.grid.spacingMM == Limits.spacingMM.lowerBound)
+        #expect(p.grid.lineWidthMM == Limits.gridLineMM.upperBound)
+        _ = PaperRenderer.layout(p)   // must not crash
+    }
+
+    @Test func filesRecordTheFormatVersion() throws {
+        let json = String(decoding: try JSONEncoder().encode(Paper()), as: UTF8.self)
+        #expect(json.contains(#""version":1"#))
+    }
+}
+
+struct DarkPaperTests {
+    @Test func darkPresetAndCustomDarkColoursLookDark() {
+        var paper = Paper()
+        #expect(!paper.looksDark)
+        paper.applyPreset(dark: true)
+        #expect(paper.looksDark)
+        paper.applyPreset(dark: false)
+        paper.color = RGBA(hex: 0x1A2B3C)
+        #expect(paper.looksDark)
     }
 }

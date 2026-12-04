@@ -1,5 +1,7 @@
 # Ruled
 
+[![Tests](https://github.com/docOogway/Ruled/actions/workflows/test.yml/badge.svg)](https://github.com/docOogway/Ruled/actions/workflows/test.yml)
+
 **Design your own paper on the Mac and export it as a print-ready PDF.**
 
 Ruled is a small, focused macOS app for making custom paper: grids, lined sheets, dot grids,
@@ -12,8 +14,9 @@ print or to use as a template in note-taking apps like GoodNotes or Notability.
 - **Paper**: A3, A4, A5, US Letter or any custom size; portrait or landscape; any colour, plus a
   one-click dark-paper preset.
 - **Grids**: squares, dots, lined, rectangles, isometric (adjustable angle), triangles, hexagons
-  and polar. Spacing, row height, margins, line width and colour are all set in mm. The grid only
-  uses whole cells and is centred inside the margins.
+  and polar. Spacing, row height, margins, line width and colour are all set in mm. Squares,
+  dots, lined and rectangles use whole cells centred inside the margins; the other patterns fill
+  the whole area inside the margins.
 - **Shapes**: lines, rectangles (with rounded corners) and ellipses, drawn with the mouse, with
   line colour, line width and fill.
 - **Editing**: snap to grid; click, Shift-click or drag a box to select; drag to move; arrow keys
@@ -22,11 +25,11 @@ print or to use as a template in note-taking apps like GoodNotes or Notability.
   selected shape. They are never exported.
 - **Documents**: designs are saved as `.ruled` files, with autosave, Open Recent and versions.
 - **Export** (⌘E, or the toolbar button): a vector PDF at the real paper size
-  (1 mm = 72/25.4 pt).
+  (1 mm = 72/25.4 pt) with exactly the line widths you set (the screen keeps hairlines visible).
 
 ## Requirements
 
-- macOS 26.5 or later
+- macOS 14 Sonoma or later
 - Xcode 26 or later to build
 
 ## Building
@@ -57,8 +60,13 @@ print or to use as a template in note-taking apps like GoodNotes or Notability.
 
 ## File format
 
-A `.ruled` file is plain JSON: paper size and colour, grid settings, and a list of shapes, with
-all positions in millimetres from the top-left corner. Colours are stored as sRGB components.
+A `.ruled` file is plain JSON (Quick Look and text editors can open it): a `version` number, paper
+size and colour, grid settings, and a list of shapes, with all positions in millimetres from the
+top-left corner. Colours are stored as extended sRGB components `[r, g, b, a]`.
+
+Reading is forgiving so files keep working across versions: missing fields use their defaults,
+unknown grid styles fall back to squares, unknown shape types are skipped, and out-of-range
+numbers are clamped to the limits the app allows.
 
 ## Project layout
 
