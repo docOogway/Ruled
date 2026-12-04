@@ -64,9 +64,12 @@ A `.ruled` file is plain JSON (Quick Look and text editors can open it): a `vers
 size and colour, grid settings, and a list of shapes, with all positions in millimetres from the
 top-left corner. Colours are stored as extended sRGB components `[r, g, b, a]`.
 
-Reading is forgiving so files keep working across versions: missing fields use their defaults,
-unknown grid styles fall back to squares, unknown shape types are skipped, and out-of-range
-numbers are clamped to the limits the app allows.
+Older files keep opening in newer versions: missing fields use their defaults and out-of-range
+numbers are clamped to the limits the app allows (unknown grid styles fall back to squares and
+unknown shape types are skipped, e.g. in a hand-edited file).
+
+A file with a higher `version` than the app supports is refused with a message to update Ruled,
+rather than opened, so an older version can never drop parts of it and save over it.
 
 ## Project layout
 

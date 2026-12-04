@@ -254,7 +254,9 @@ nonisolated struct PaperShape: Identifiable, Equatable, Codable {
 }
 
 nonisolated struct Paper: Equatable, Codable {
-    /// Written into every file; bump when the meaning of a field changes.
+    /// Written into every file. Bump it whenever a file gains anything an older app would not
+    /// understand (a field, a grid style, a shape kind) or a field changes meaning: older apps
+    /// refuse to open files with a higher version, so they can never save over data they'd drop.
     static let formatVersion = 1
 
     var size: PaperSize = .a4
@@ -304,8 +306,15 @@ nonisolated struct Paper: Equatable, Codable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
+        // A file from a newer Ruled may hold things this version would silently drop, and
+        // autosave would then write the file back without them. Refuse it instead.
+        // (Files written before the version field existed count as version 1.)
+        let version = (try? c.decodeIfPresent(Double.self, forKey: .version)) ?? 1
+        guard version <= Double(Self.formatVersion) else {
+            throw PaperFileError.newerVersion(version)
+        }
         let d = Paper()
-        size = (try? c.decodeIfPresent(PaperSize.self, forKey: .size)) ?? d.size
+        size = (try?c.decodeIfPresent(PaperSize.self, forKey: .size)) ?? d.size
         landscape = (try? c.decodeIfPresent(Bool.self, forKey: .landscape)) ?? d.landscape
         customWidthMM = clamp((try? c.decodeIfPresent(Double.self, forKey: .customWidthMM)) ?? d.customWidthMM, Limits.paperMM, d.customWidthMM)
         customHeightMM = clamp((try? c.decodeIfPresent(Double.self, forKey: .customHeightMM)) ?? d.customHeightMM, Limits.paperMM, d.customHeightMM)
@@ -333,6 +342,25 @@ nonisolated struct Paper: Equatable, Codable {
 
 extension UTType {
     nonisolated static let ruledPaper = UTType(exportedAs: "io.github.docoogway.ruled.paper", conformingTo: .json)
+}
+
+/// Why a .ruled file can't be opened. The messages appear in the system's open-error alert.
+nonisolated enum PaperFileError: LocalizedError, Equatable {
+    case newerVersion(Double)
+
+    var errorDescription: String? {
+        switch self {
+        case .newerVersion:
+            return "This file was made with a newer version of Ruled."
+        }
+    }
+
+    var recoverySuggestion: String? {
+        switch self {
+        case .newerVersion:
+            return "Update Ruled to open it. It isn't opened here, so nothing in it can be lost."
+        }
+    }
 }
 
 /// A .ruled file: the paper as JSON.

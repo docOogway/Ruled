@@ -182,10 +182,33 @@ struct LoadingTests {
         #expect(p.shapes[0].lineWidthMM == 0.4)
     }
 
-    @Test func unknownValuesFromNewerVersionsAreTolerated() throws {
-        let p = try load(#"{"version":9,"grid":{"style":"Spirals"},"shapes":[{"kind":"Star","start":[0,0],"end":[1,1]},{"kind":"Ellipse","start":[0,0],"end":[5,5]}]}"#)
+    @Test func unknownValuesAreTolerated() throws {
+        // E.g. a hand-edited file: unknown values fall back or are skipped.
+        let p = try load(#"{"version":1,"grid":{"style":"Spirals"},"shapes":[{"kind":"Star","start":[0,0],"end":[1,1]},{"kind":"Ellipse","start":[0,0],"end":[5,5]}]}"#)
         #expect(p.grid.style == .squares)
         #expect(p.shapes.map(\.kind) == [.ellipse])
+    }
+
+    @Test func filesFromNewerVersionsAreRefused() {
+        // Opening one would drop what this version doesn't know, and autosave would overwrite it.
+        let newer = Paper.formatVersion + 1
+        #expect(throws: PaperFileError.newerVersion(Double(newer))) {
+            try load(#"{"version":\#(newer),"shapes":[]}"#)
+        }
+        #expect(throws: PaperFileError.self) { try load(#"{"version":1.5}"#) }
+    }
+
+    @Test func currentAndUnversionedFilesStillOpen() throws {
+        _ = try load(#"{"version":\#(Paper.formatVersion)}"#)
+        _ = try load(#"{"size":"A5"}"#)   // written before the version field existed
+        // A round trip through the app's own encoder must always load again.
+        _ = try load(String(decoding: try JSONEncoder().encode(Paper()), as: UTF8.self))
+    }
+
+    @Test func newerVersionErrorExplainsItself() {
+        let error = PaperFileError.newerVersion(2) as NSError
+        #expect(error.localizedDescription.contains("newer version"))
+        #expect(error.localizedRecoverySuggestion?.contains("Update Ruled") == true)
     }
 
     @Test func absurdValuesAreClamped() throws {
