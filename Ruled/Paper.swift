@@ -88,6 +88,110 @@ nonisolated enum GridStyle: String, CaseIterable, Identifiable, Codable {
     var isRectangular: Bool { [.squares, .dots, .lined, .rectangles].contains(self) }
 }
 
+/// How a line is drawn. Dash and dot spacing is in millimetres (so it looks the same at any zoom
+/// and in the PDF), but never tighter than the line width allows.
+nonisolated enum LineStyle: String, CaseIterable, Identifiable, Codable {
+    case solid = "Solid", dashed = "Dashed", dotted = "Dotted"
+    var id: String { rawValue }
+
+    /// - Parameters: width in points, scale in points per mm.
+    func stroke(width: CGFloat, scale: CGFloat, cap: CGLineCap = .square) -> StrokeStyle {
+        switch self {
+        case .solid:
+            return StrokeStyle(lineWidth: width, lineCap: cap, lineJoin: .round)
+        case .dashed:
+            return StrokeStyle(lineWidth: width, lineCap: .butt, lineJoin: .round,
+                               dash: [max(1.5 * scale, 3 * width), max(1 * scale, 2 * width)])
+        case .dotted:
+            return StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round,
+                               dash: [0, max(0.7 * scale, 2.5 * width)])
+        }
+    }
+}
+
+/// Which sides of a rectangle get a border line.
+nonisolated struct BorderSides: Equatable, Codable {
+    var top = true, right = true, bottom = true, left = true
+    var all: Bool { top && right && bottom && left }
+    var none: Bool { !top && !right && !bottom && !left }
+}
+
+nonisolated enum ShapeGridStyle: String, CaseIterable, Identifiable, Codable {
+    case none = "None", squares = "Squares", lined = "Lined", columns = "Columns", dots = "Dots"
+    var id: String { rawValue }
+}
+
+/// A grid drawn inside a rectangle or ellipse, starting at its top-left corner and clipped to it.
+nonisolated struct ShapeGrid: Equatable, Codable {
+    var style: ShapeGridStyle = .none
+    var spacingMM: Double = 5
+    var lineWidthMM: Double = 0.2
+    var color: RGBA = RGBA(hex: 0xB9BEC2)
+    var lineStyle: LineStyle = .solid
+
+    init() {}
+
+    private enum Keys: String, CodingKey { case style, spacingMM, lineWidthMM, color, lineStyle }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        let d = ShapeGrid()
+        style = c.lenient(.style, d.style)
+        spacingMM = clamp(c.lenient(.spacingMM, d.spacingMM), Limits.spacingMM, d.spacingMM)
+        lineWidthMM = clamp(c.lenient(.lineWidthMM, d.lineWidthMM), Limits.gridLineMM, d.lineWidthMM)
+        color = c.lenient(.color, d.color)
+        lineStyle = c.lenient(.lineStyle, d.lineStyle)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(style, forKey: .style)
+        try c.encode(spacingMM, forKey: .spacingMM)
+        try c.encode(lineWidthMM, forKey: .lineWidthMM)
+        try c.encode(color, forKey: .color)
+        try c.encode(lineStyle, forKey: .lineStyle)
+    }
+}
+
+/// Finer lines that divide each main grid cell (row/column grids only).
+nonisolated struct Subgrid: Equatable, Codable {
+    var enabled = false
+    var divisions = 2
+    var lineWidthMM: Double = 0.12
+    var color: RGBA = RGBA(hex: 0xE3E5E6)
+    var lineStyle: LineStyle = .dotted
+
+    init() {}
+
+    private enum Keys: String, CodingKey { case enabled, divisions, lineWidthMM, color, lineStyle }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        let d = Subgrid()
+        enabled = c.lenient(.enabled, d.enabled)
+        divisions = min(max(c.lenient(.divisions, d.divisions), Limits.subdivisions.lowerBound), Limits.subdivisions.upperBound)
+        lineWidthMM = clamp(c.lenient(.lineWidthMM, d.lineWidthMM), Limits.gridLineMM, d.lineWidthMM)
+        color = c.lenient(.color, d.color)
+        lineStyle = c.lenient(.lineStyle, d.lineStyle)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(enabled, forKey: .enabled)
+        try c.encode(divisions, forKey: .divisions)
+        try c.encode(lineWidthMM, forKey: .lineWidthMM)
+        try c.encode(color, forKey: .color)
+        try c.encode(lineStyle, forKey: .lineStyle)
+    }
+}
+
+nonisolated extension KeyedDecodingContainer {
+    /// The value for `key`, or `fallback` if it's missing or can't be read.
+    func lenient<T: Decodable>(_ key: Key, _ fallback: T) -> T {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? fallback
+    }
+}
+
 /// The value ranges the sidebar allows; loading clamps to the same ranges.
 nonisolated enum Limits {
     static let paperMM = 20.0...1000.0
@@ -98,6 +202,8 @@ nonisolated enum Limits {
     static let shapeLineMM = 0.05...10.0
     static let cornerMM = 0.0...50.0
     static let coordinateMM = -2000.0...3000.0
+    static let cellOffset = 0...500
+    static let subdivisions = 2...10
 }
 
 nonisolated private func clamp(_ v: Double, _ r: ClosedRange<Double>, _ fallback: Double) -> Double {
@@ -115,6 +221,14 @@ nonisolated struct Grid: Equatable, Codable {
     var color: RGBA = Paper.lightGridColor
     var isoAngleDeg: Double = 30
     var isoVerticals: Bool = true
+    var lineStyle: LineStyle = .solid
+    /// The visible grid can cover only part of the global grid (row/column grids): it starts at
+    /// this column / row and leaves this many columns / rows empty at the end.
+    var startColumn = 0
+    var startRow = 0
+    var skipEndColumns = 0
+    var skipEndRows = 0
+    var subgrid = Subgrid()
 
     var rowStepMM: Double { style == .rectangles || style == .lined ? rowSpacingMM : spacingMM }
 
@@ -122,6 +236,7 @@ nonisolated struct Grid: Equatable, Codable {
 
     private enum Keys: String, CodingKey {
         case style, spacingMM, rowSpacingMM, marginHMM, marginVMM, lineWidthMM, color, isoAngleDeg, isoVerticals
+        case lineStyle, startColumn, startRow, skipEndColumns, skipEndRows, subgrid
     }
 
     init(from decoder: Decoder) throws {
@@ -136,6 +251,13 @@ nonisolated struct Grid: Equatable, Codable {
         color = (try? c.decodeIfPresent(RGBA.self, forKey: .color)) ?? d.color
         isoAngleDeg = clamp((try? c.decodeIfPresent(Double.self, forKey: .isoAngleDeg)) ?? d.isoAngleDeg, Limits.isoAngle, d.isoAngleDeg)
         isoVerticals = (try? c.decodeIfPresent(Bool.self, forKey: .isoVerticals)) ?? d.isoVerticals
+        lineStyle = c.lenient(.lineStyle, d.lineStyle)
+        func offset(_ k: Keys) -> Int { min(max(c.lenient(k, 0), Limits.cellOffset.lowerBound), Limits.cellOffset.upperBound) }
+        startColumn = offset(.startColumn)
+        startRow = offset(.startRow)
+        skipEndColumns = offset(.skipEndColumns)
+        skipEndRows = offset(.skipEndRows)
+        subgrid = c.lenient(.subgrid, d.subgrid)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -149,6 +271,12 @@ nonisolated struct Grid: Equatable, Codable {
         try c.encode(color, forKey: .color)
         try c.encode(isoAngleDeg, forKey: .isoAngleDeg)
         try c.encode(isoVerticals, forKey: .isoVerticals)
+        try c.encode(lineStyle, forKey: .lineStyle)
+        try c.encode(startColumn, forKey: .startColumn)
+        try c.encode(startRow, forKey: .startRow)
+        try c.encode(skipEndColumns, forKey: .skipEndColumns)
+        try c.encode(skipEndRows, forKey: .skipEndRows)
+        try c.encode(subgrid, forKey: .subgrid)
     }
 }
 
@@ -173,12 +301,19 @@ nonisolated struct PaperShape: Identifiable, Equatable, Codable {
     var lineWidthMM: Double = 0.4
     var fillColor: RGBA? = nil
     var cornerRadiusMM: Double = 0
+    var lineStyle: LineStyle = .solid
+    /// Rectangles only: which sides get a border.
+    var sides = BorderSides()
+    /// Rectangles and ellipses: a grid inside the shape.
+    var innerGrid = ShapeGrid()
 
     init(id: UUID = UUID(), kind: ShapeKind, start: CGPoint, end: CGPoint, strokeColor: RGBA = Paper.lightInkColor,
-         lineWidthMM: Double = 0.4, fillColor: RGBA? = nil, cornerRadiusMM: Double = 0) {
+         lineWidthMM: Double = 0.4, fillColor: RGBA? = nil, cornerRadiusMM: Double = 0,
+         lineStyle: LineStyle = .solid, sides: BorderSides = BorderSides(), innerGrid: ShapeGrid = ShapeGrid()) {
         self.id = id; self.kind = kind; self.start = start; self.end = end
         self.strokeColor = strokeColor; self.lineWidthMM = lineWidthMM
         self.fillColor = fillColor; self.cornerRadiusMM = cornerRadiusMM
+        self.lineStyle = lineStyle; self.sides = sides; self.innerGrid = innerGrid
     }
 
     var rect: CGRect {
@@ -204,7 +339,7 @@ nonisolated struct PaperShape: Identifiable, Equatable, Codable {
         case .rectangle:
             let r = rect
             guard r.insetBy(dx: -slack, dy: -slack).contains(p) else { return false }
-            if fillColor != nil { return true }
+            if fillColor != nil || innerGrid.style != .none { return true }
             // Near an edge (the corner radius is small enough to ignore for picking).
             let inner = r.insetBy(dx: slack, dy: slack)
             return inner.isNull || inner.width <= 0 || inner.height <= 0 || !inner.contains(p)
@@ -215,13 +350,13 @@ nonisolated struct PaperShape: Identifiable, Equatable, Codable {
             // Normalised distance from the centre: 1 on the outline.
             let d = hypot(nx / rx, ny / ry)
             let tolNorm = slack / min(rx, ry)
-            if fillColor != nil { return d <= 1 + tolNorm }
+            if fillColor != nil || innerGrid.style != .none { return d <= 1 + tolNorm }
             return abs(d - 1) <= tolNorm
         }
     }
 
     private enum Keys: String, CodingKey {
-        case id, kind, start, end, strokeColor, lineWidthMM, fillColor, cornerRadiusMM
+        case id, kind, start, end, strokeColor, lineWidthMM, fillColor, cornerRadiusMM, lineStyle, sides, innerGrid
     }
 
     init(from decoder: Decoder) throws {
@@ -238,6 +373,9 @@ nonisolated struct PaperShape: Identifiable, Equatable, Codable {
         lineWidthMM = clamp((try? c.decodeIfPresent(Double.self, forKey: .lineWidthMM)) ?? 0.4, Limits.shapeLineMM, 0.4)
         fillColor = try? c.decodeIfPresent(RGBA.self, forKey: .fillColor)
         cornerRadiusMM = clamp((try? c.decodeIfPresent(Double.self, forKey: .cornerRadiusMM)) ?? 0, Limits.cornerMM, 0)
+        lineStyle = c.lenient(.lineStyle, .solid)
+        sides = c.lenient(.sides, BorderSides())
+        innerGrid = c.lenient(.innerGrid, ShapeGrid())
     }
 
     func encode(to encoder: Encoder) throws {
@@ -250,6 +388,9 @@ nonisolated struct PaperShape: Identifiable, Equatable, Codable {
         try c.encode(lineWidthMM, forKey: .lineWidthMM)
         try c.encodeIfPresent(fillColor, forKey: .fillColor)
         try c.encode(cornerRadiusMM, forKey: .cornerRadiusMM)
+        try c.encode(lineStyle, forKey: .lineStyle)
+        try c.encode(sides, forKey: .sides)
+        try c.encode(innerGrid, forKey: .innerGrid)
     }
 }
 

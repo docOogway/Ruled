@@ -17,8 +17,14 @@ print or to use as a template in note-taking apps like GoodNotes or Notability.
   and polar. Spacing, row height, margins, line width and colour are all set in mm. Squares,
   dots, lined and rectangles use whole cells centred inside the margins; the other patterns fill
   the whole area inside the margins.
+- **Visible grid and subgrid**: the spacing and margins define a global grid that shapes snap to;
+  the visible grid can start at any column or row and leave columns or rows empty at the end
+  (e.g. room for a header). A subgrid divides each cell into 2–10 parts with its own width,
+  colour and line style. The global grid can be shown as faint guides on screen.
+- **Line styles**: solid, dashed or dotted for the grid, the subgrid, shapes and grids in shapes.
 - **Shapes**: lines, rectangles (with rounded corners) and ellipses, drawn with the mouse, with
-  line colour, line width and fill.
+  line colour, width, style and fill. Rectangles can show only some borders (top, left, bottom,
+  right); rectangles and ellipses can contain their own grid (squares, lined, columns or dots).
 - **Editing**: snap to grid; click, Shift-click or drag a box to select; drag to move; arrow keys
   to nudge; cut, copy, paste, duplicate; full undo and redo.
 - **Rulers** (⌘R): on-screen measurements of the page, the margins, the number of cells and the

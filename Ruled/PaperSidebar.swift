@@ -11,6 +11,8 @@ struct PaperSidebar: View {
     @Binding var paper: Paper
     @Binding var selection: Set<UUID>
     @Binding var defaults: PaperShape
+    /// Show the global grid as faint guides on screen (never exported).
+    @Binding var showGlobalGrid: Bool
 
     /// Index of the selected shape when exactly one is selected.
     private var selectedIndex: Int? {
@@ -55,9 +57,39 @@ struct PaperSidebar: View {
                     mmField("Margin top/bottom", $paper.grid.marginVMM, Limits.marginMM, 1)
                     mmField("Line width", $paper.grid.lineWidthMM, Limits.gridLineMM, 0.05)
                     ColorPicker("Colour", selection: rgba($paper.grid.color))
+                    if paper.grid.style != .dots {
+                        lineStylePicker($paper.grid.lineStyle)
+                    }
                     if paper.grid.style == .isometric {
                         mmField("Angle (°)", $paper.grid.isoAngleDeg, Limits.isoAngle, 1)
                         Toggle("Vertical lines", isOn: $paper.grid.isoVerticals)
+                    }
+                }
+            }
+
+            if paper.grid.style.isRectangular {
+                let l = PaperRenderer.layout(paper)
+                Section {
+                    intField("Start at column", $paper.grid.startColumn, 0...max(0, l.cols - 1))
+                    intField("Start at row", $paper.grid.startRow, 0...max(0, l.rows - 1))
+                    intField("Empty columns at end", $paper.grid.skipEndColumns, 0...max(0, l.cols - 1))
+                    intField("Empty rows at end", $paper.grid.skipEndRows, 0...max(0, l.rows - 1))
+                    Toggle("Show global grid", isOn: $showGlobalGrid)
+                } header: {
+                    Text("Visible Grid")
+                } footer: {
+                    Text("The global grid has \(l.cols) × \(l.rows) cells; shapes snap to it. The visible grid can cover just part of it, e.g. leaving the top rows free. Global grid guides are only shown on screen.")
+                }
+
+                Section("Subgrid") {
+                    Toggle("Divide cells", isOn: $paper.grid.subgrid.enabled)
+                    if paper.grid.subgrid.enabled {
+                        intField("Parts per cell", $paper.grid.subgrid.divisions, Limits.subdivisions)
+                        mmField("Line width", $paper.grid.subgrid.lineWidthMM, Limits.gridLineMM, 0.05)
+                        ColorPicker("Colour", selection: rgba($paper.grid.subgrid.color))
+                        if paper.grid.style != .dots {
+                            lineStylePicker($paper.grid.subgrid.lineStyle)
+                        }
                     }
                 }
             }
@@ -92,8 +124,21 @@ struct PaperSidebar: View {
 
     @ViewBuilder
     private func shapeControls(_ shape: Binding<PaperShape>) -> some View {
+        let isDefaults = shape.wrappedValue.id == defaults.id
+        let kind = shape.wrappedValue.kind
         ColorPicker("Line colour", selection: rgba(shape.strokeColor))
         mmField("Line width", shape.lineWidthMM, Limits.shapeLineMM, 0.05)
+        lineStylePicker(shape.lineStyle)
+        if kind == .rectangle || isDefaults {
+            LabeledContent("Borders") {
+                HStack(spacing: 4) {
+                    sideToggle("Top", "arrow.up.to.line", shape.sides.top)
+                    sideToggle("Left", "arrow.left.to.line", shape.sides.left)
+                    sideToggle("Bottom", "arrow.down.to.line", shape.sides.bottom)
+                    sideToggle("Right", "arrow.right.to.line", shape.sides.right)
+                }
+            }
+        }
         if shape.wrappedValue.kind != .line || shape.wrappedValue.id == defaults.id {
             Toggle("Fill", isOn: Binding(
                 get: { shape.wrappedValue.fillColor != nil },
@@ -106,8 +151,50 @@ struct PaperSidebar: View {
                 ))
             }
         }
-        if shape.wrappedValue.kind == .rectangle || shape.wrappedValue.id == defaults.id {
+        if kind == .rectangle || isDefaults {
             mmField("Corner radius", shape.cornerRadiusMM, Limits.cornerMM, 0.5)
+        }
+        if kind != .line || isDefaults {
+            Picker("Inner grid", selection: shape.innerGrid.style) {
+                ForEach(ShapeGridStyle.allCases) { Text($0.rawValue).tag($0) }
+            }
+            if shape.wrappedValue.innerGrid.style != .none {
+                mmField("Grid spacing", shape.innerGrid.spacingMM, Limits.spacingMM, 0.5)
+                mmField("Grid line width", shape.innerGrid.lineWidthMM, Limits.gridLineMM, 0.05)
+                ColorPicker("Grid colour", selection: rgba(shape.innerGrid.color))
+                if shape.wrappedValue.innerGrid.style != .dots {
+                    lineStylePicker(shape.innerGrid.lineStyle, title: "Grid line style")
+                }
+            }
+        }
+    }
+
+    private func lineStylePicker(_ value: Binding<LineStyle>, title: String = "Line style") -> some View {
+        Picker(title, selection: value) {
+            ForEach(LineStyle.allCases) { Text($0.rawValue).tag($0) }
+        }
+    }
+
+    /// One border side as a toggle button.
+    private func sideToggle(_ name: String, _ symbol: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) { Image(systemName: symbol) }
+            .toggleStyle(.button)
+            .help("\(name) border")
+    }
+
+    /// Whole-number field with a stepper.
+    private func intField(_ title: String, _ value: Binding<Int>, _ range: ClosedRange<Int>) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 4) {
+                TextField(title, value: Binding(
+                    get: { value.wrappedValue },
+                    set: { value.wrappedValue = min(max($0, range.lowerBound), range.upperBound) }
+                ), format: .number)
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 48)
+                Stepper(title, value: value, in: range).labelsHidden()
+            }
         }
     }
 

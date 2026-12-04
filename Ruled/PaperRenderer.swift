@@ -37,13 +37,15 @@ enum PaperRenderer {
         return CGPoint(x: x, y: l.originY + ((p.y - l.originY) / l.stepY).rounded() * l.stepY)
     }
 
-    /// `forScreen` keeps hairlines visible on screen (minimum 0.3 pt grid / 0.5 pt shapes);
-    /// the PDF uses the exact widths from the settings.
+    /// `forScreen` keeps hairlines visible on screen (minimum 0.3 pt grid / 0.5 pt shapes) and may
+    /// show the global grid as faint guides; the PDF uses the exact widths and never shows guides.
     static func draw(_ paper: Paper, in context: inout GraphicsContext, size: CGSize, forScreen: Bool = false,
-                     sizeMM: CGSize? = nil, selection: Set<UUID> = [], draft: PaperShape? = nil) {
+                     showGlobalGrid: Bool = false, sizeMM: CGSize? = nil, selection: Set<UUID> = [],
+                     draft: PaperShape? = nil) {
         let mmSize = sizeMM ?? paper.sizeMM
         let scale = size.width / mmSize.width
         context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(paper.color.color))
+        if forScreen && showGlobalGrid { drawGlobalGrid(paper, sizeMM: mmSize, in: &context, scale: scale) }
         drawGrid(paper, sizeMM: mmSize, in: &context, scale: scale, forScreen: forScreen)
         for shape in paper.shapes + (draft.map { [$0] } ?? []) {
             drawShape(shape, in: &context, scale: scale, forScreen: forScreen)
@@ -54,30 +56,119 @@ enum PaperRenderer {
         }
     }
 
+    /// Line width in points: exact for the PDF, at least `minimum` on screen.
+    private static func width(_ mm: Double, scale: CGFloat, forScreen: Bool, minimum: CGFloat) -> CGFloat {
+        forScreen ? max(minimum, mm * scale) : mm * scale
+    }
+
+    // MARK: - Shapes
+
     static func drawShape(_ s: PaperShape, in context: inout GraphicsContext, scale: CGFloat, forScreen: Bool = false) {
-        let exact = s.lineWidthMM * scale
-        let style = StrokeStyle(lineWidth: forScreen ? max(0.5, exact) : exact, lineCap: .round, lineJoin: .round)
-        let path: Path
+        let w = width(s.lineWidthMM, scale: scale, forScreen: forScreen, minimum: 0.5)
+        let ink = GraphicsContext.Shading.color(s.strokeColor.color)
+        let r = s.rect.applying(CGAffineTransform(scaleX: scale, y: scale))
         switch s.kind {
         case .line:
             var p = Path()
             p.move(to: CGPoint(x: s.start.x * scale, y: s.start.y * scale))
             p.addLine(to: CGPoint(x: s.end.x * scale, y: s.end.y * scale))
-            context.stroke(p, with: .color(s.strokeColor.color), style: style)
-            return
-        case .rectangle:
-            let r = s.rect.applying(CGAffineTransform(scaleX: scale, y: scale))
-            path = s.cornerRadiusMM > 0
-                ? Path(roundedRect: r, cornerRadius: min(s.cornerRadiusMM * scale, min(r.width, r.height) / 2))
-                : Path(r)
-        case .ellipse:
-            path = Path(ellipseIn: s.rect.applying(CGAffineTransform(scaleX: scale, y: scale)))
+            context.stroke(p, with: ink, style: s.lineStyle.stroke(width: w, scale: scale, cap: .round))
+        case .rectangle, .ellipse:
+            let outline: Path
+            if s.kind == .ellipse {
+                outline = Path(ellipseIn: r)
+            } else if s.cornerRadiusMM > 0 {
+                outline = Path(roundedRect: r, cornerRadius: min(s.cornerRadiusMM * scale, min(r.width, r.height) / 2))
+            } else {
+                outline = Path(r)
+            }
+            if let fill = s.fillColor { context.fill(outline, with: .color(fill.color)) }
+            if s.innerGrid.style != .none {
+                drawInnerGrid(s.innerGrid, in: r, clip: outline, scale: scale, forScreen: forScreen, context: &context)
+            }
+            let style = s.lineStyle.stroke(width: w, scale: scale)
+            if s.kind == .ellipse || s.sides.all {
+                context.stroke(outline, with: ink, style: style)
+            } else if !s.sides.none {
+                // Only some sides: straight edges (a corner radius needs all four sides).
+                var edges = Path()
+                func edge(_ a: CGPoint, _ b: CGPoint) { edges.move(to: a); edges.addLine(to: b) }
+                if s.sides.top { edge(CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY)) }
+                if s.sides.right { edge(CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY)) }
+                if s.sides.bottom { edge(CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)) }
+                if s.sides.left { edge(CGPoint(x: r.minX, y: r.maxY), CGPoint(x: r.minX, y: r.minY)) }
+                context.stroke(edges, with: ink, style: style)
+            }
         }
-        if let fill = s.fillColor { context.fill(path, with: .color(fill.color)) }
-        context.stroke(path, with: .color(s.strokeColor.color), style: style)
+    }
+
+    /// A grid inside a shape, measured from its top-left corner and clipped to its outline.
+    private static func drawInnerGrid(_ g: ShapeGrid, in r: CGRect, clip: Path, scale: CGFloat, forScreen: Bool,
+                                      context: inout GraphicsContext) {
+        let step = CGFloat(g.spacingMM) * scale
+        guard step > 0.5, r.width > 0, r.height > 0 else { return }
+        let w = width(g.lineWidthMM, scale: scale, forScreen: forScreen, minimum: 0.3)
+        let cols = min(2000, Int((r.width / step).rounded(.down))), rows = min(2000, Int((r.height / step).rounded(.down)))
+        var path = Path()
+        if g.style == .squares || g.style == .columns, cols >= 1 {
+            for c in 1...cols where CGFloat(c) * step < r.width - 0.01 {
+                let x = r.minX + CGFloat(c) * step
+                path.move(to: CGPoint(x: x, y: r.minY)); path.addLine(to: CGPoint(x: x, y: r.maxY))
+            }
+        }
+        if g.style == .squares || g.style == .lined, rows >= 1 {
+            for row in 1...rows where CGFloat(row) * step < r.height - 0.01 {
+                let y = r.minY + CGFloat(row) * step
+                path.move(to: CGPoint(x: r.minX, y: y)); path.addLine(to: CGPoint(x: r.maxX, y: y))
+            }
+        }
+        context.drawLayer { layer in
+            layer.clip(to: clip)
+            if g.style == .dots {
+                var dots = Path()
+                for c in 0...cols {
+                    for row in 0...rows {
+                        let x = r.minX + CGFloat(c) * step, y = r.minY + CGFloat(row) * step
+                        dots.addEllipse(in: CGRect(x: x - w, y: y - w, width: 2 * w, height: 2 * w))
+                    }
+                }
+                layer.fill(dots, with: .color(g.color.color))
+            } else {
+                layer.stroke(path, with: .color(g.color.color), style: g.lineStyle.stroke(width: w, scale: scale))
+            }
+        }
     }
 
     // MARK: - Grid
+
+    /// The cells of the global grid that the visible grid covers (row/column grids), or nil if none.
+    static func visibleCells(_ paper: Paper, _ l: Layout) -> (c0: Int, c1: Int, r0: Int, r1: Int)? {
+        let g = paper.grid
+        let c0 = min(g.startColumn, l.cols), c1 = max(c0, l.cols - g.skipEndColumns)
+        let r0 = min(g.startRow, l.rows), r1 = max(r0, l.rows - g.skipEndRows)
+        guard c1 > c0, r1 > r0 else { return nil }
+        return (c0, c1, r0, r1)
+    }
+
+    /// Faint guides for every cell of the global grid (screen only), to place the visible grid and shapes.
+    static func drawGlobalGrid(_ paper: Paper, sizeMM: CGSize, in context: inout GraphicsContext, scale: CGFloat) {
+        guard paper.grid.style.isRectangular else { return }
+        let l = layout(paper, sizeMM: sizeMM)
+        guard l.cols > 0, l.rows > 0 else { return }
+        let sx = l.stepX * scale, sy = l.stepY * scale
+        let minX = l.originX * scale, minY = l.originY * scale
+        let maxX = minX + CGFloat(l.cols) * sx, maxY = minY + CGFloat(l.rows) * sy
+        var path = Path()
+        for c in 0...l.cols {
+            let x = minX + CGFloat(c) * sx
+            path.move(to: CGPoint(x: x, y: minY)); path.addLine(to: CGPoint(x: x, y: maxY))
+        }
+        for r in 0...l.rows {
+            let y = minY + CGFloat(r) * sy
+            path.move(to: CGPoint(x: minX, y: y)); path.addLine(to: CGPoint(x: maxX, y: y))
+        }
+        context.stroke(path, with: .color(.accentColor.opacity(0.18)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 2]))
+    }
 
     static func drawGrid(_ paper: Paper, sizeMM: CGSize, in context: inout GraphicsContext, scale: CGFloat,
                          forScreen: Bool = false) {
@@ -86,47 +177,83 @@ enum PaperRenderer {
         let l = layout(paper, sizeMM: sizeMM)
         guard l.cols > 0, l.rows > 0 else { return }
         let sx = l.stepX * scale, sy = l.stepY * scale
-        let minX = l.originX * scale, minY = l.originY * scale
-        let maxX = minX + CGFloat(l.cols) * sx, maxY = minY + CGFloat(l.rows) * sy
-        let width = forScreen ? max(0.3, g.lineWidthMM * scale) : g.lineWidthMM * scale
+        let w = width(g.lineWidthMM, scale: scale, forScreen: forScreen, minimum: 0.3)
         let ink = g.color.color
-        let stroke = StrokeStyle(lineWidth: width, lineCap: .square)
-        var path = Path()
 
-        switch g.style {
-        case .none:
-            return
-        case .squares, .rectangles, .lined:
-            if g.style != .lined {
-                for c in 0...l.cols {
-                    let x = minX + CGFloat(c) * sx
-                    path.move(to: CGPoint(x: x, y: minY)); path.addLine(to: CGPoint(x: x, y: maxY))
+        if g.style.isRectangular {
+            guard let v = visibleCells(paper, l) else { return }
+            let x0 = (l.originX * scale) + CGFloat(v.c0) * sx, x1 = (l.originX * scale) + CGFloat(v.c1) * sx
+            let y0 = (l.originY * scale) + CGFloat(v.r0) * sy, y1 = (l.originY * scale) + CGFloat(v.r1) * sy
+            let cols = v.c1 - v.c0, rows = v.r1 - v.r0
+            if g.subgrid.enabled {
+                drawSubgrid(g, x0: x0, y0: y0, cols: cols, rows: rows, sx: sx, sy: sy, scale: scale,
+                            forScreen: forScreen, in: &context)
+            }
+            var path = Path()
+            switch g.style {
+            case .dots:
+                for c in 0...cols {
+                    for r in 0...rows {
+                        let x = x0 + CGFloat(c) * sx, y = y0 + CGFloat(r) * sy
+                        path.addEllipse(in: CGRect(x: x - w, y: y - w, width: w * 2, height: w * 2))
+                    }
                 }
+                context.fill(path, with: .color(ink))
+            default:
+                if g.style != .lined {
+                    for c in 0...cols {
+                        let x = x0 + CGFloat(c) * sx
+                        path.move(to: CGPoint(x: x, y: y0)); path.addLine(to: CGPoint(x: x, y: y1))
+                    }
+                }
+                for r in 0...rows {
+                    let y = y0 + CGFloat(r) * sy
+                    path.move(to: CGPoint(x: x0, y: y)); path.addLine(to: CGPoint(x: x1, y: y))
+                }
+                context.stroke(path, with: .color(ink), style: g.lineStyle.stroke(width: w, scale: scale))
             }
-            for r in 0...l.rows {
-                let y = minY + CGFloat(r) * sy
-                path.move(to: CGPoint(x: minX, y: y)); path.addLine(to: CGPoint(x: maxX, y: y))
+        } else {
+            let clip = CGRect(x: g.marginHMM * scale, y: g.marginVMM * scale,
+                              width: max(0, sizeMM.width - 2 * g.marginHMM) * scale,
+                              height: max(0, sizeMM.height - 2 * g.marginVMM) * scale)
+            let path = patternPath(g, in: clip, step: sx, origin: CGPoint(x: l.originX * scale, y: l.originY * scale))
+            context.drawLayer { layer in
+                layer.clip(to: Path(clip))
+                layer.stroke(path, with: .color(ink), style: g.lineStyle.stroke(width: w, scale: scale, cap: .butt))
             }
-            context.stroke(path, with: .color(ink), style: stroke)
-        case .dots:
-            for c in 0...l.cols {
-                for r in 0...l.rows {
-                    let x = minX + CGFloat(c) * sx, y = minY + CGFloat(r) * sy
-                    path.addEllipse(in: CGRect(x: x - width, y: y - width, width: width * 2, height: width * 2))
+        }
+    }
+
+    /// Lines (or small dots) dividing each visible cell into `divisions` parts, under the main grid.
+    private static func drawSubgrid(_ g: Grid, x0: CGFloat, y0: CGFloat, cols: Int, rows: Int, sx: CGFloat, sy: CGFloat,
+                                    scale: CGFloat, forScreen: Bool, in context: inout GraphicsContext) {
+        let n = g.subgrid.divisions
+        guard n >= 2 else { return }
+        let w = width(g.subgrid.lineWidthMM, scale: scale, forScreen: forScreen, minimum: 0.25)
+        let x1 = x0 + CGFloat(cols) * sx, y1 = y0 + CGFloat(rows) * sy
+        let ink = g.subgrid.color.color
+        var path = Path()
+        if g.style == .dots {
+            for c in 0...cols * n {
+                for r in 0...rows * n where c % n != 0 || r % n != 0 {
+                    let x = x0 + CGFloat(c) * sx / CGFloat(n), y = y0 + CGFloat(r) * sy / CGFloat(n)
+                    path.addEllipse(in: CGRect(x: x - w, y: y - w, width: 2 * w, height: 2 * w))
                 }
             }
             context.fill(path, with: .color(ink))
-        case .isometric, .triangles, .hexagons, .polar:
-            let size = sizeMM
-            let clip = CGRect(x: g.marginHMM * scale, y: g.marginVMM * scale,
-                              width: max(0, size.width - 2 * g.marginHMM) * scale,
-                              height: max(0, size.height - 2 * g.marginVMM) * scale)
-            path = patternPath(g, in: clip, step: sx, origin: CGPoint(x: minX, y: minY))
-            context.drawLayer { layer in
-                layer.clip(to: Path(clip))
-                layer.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: width))
+            return
+        }
+        if g.style != .lined {
+            for c in 0..<(cols * n) where c % n != 0 {
+                let x = x0 + CGFloat(c) * sx / CGFloat(n)
+                path.move(to: CGPoint(x: x, y: y0)); path.addLine(to: CGPoint(x: x, y: y1))
             }
         }
+        for r in 0..<(rows * n) where r % n != 0 {
+            let y = y0 + CGFloat(r) * sy / CGFloat(n)
+            path.move(to: CGPoint(x: x0, y: y)); path.addLine(to: CGPoint(x: x1, y: y))
+        }
+        context.stroke(path, with: .color(ink), style: g.subgrid.lineStyle.stroke(width: w, scale: scale, cap: .butt))
     }
 
     private static func patternPath(_ g: Grid, in b: CGRect, step: CGFloat, origin o: CGPoint) -> Path {

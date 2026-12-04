@@ -237,3 +237,78 @@ struct DarkPaperTests {
         #expect(paper.looksDark)
     }
 }
+
+// MARK: - Grids inside shapes, border sides, visible grid, subgrid
+
+struct VisibleGridTests {
+    @Test func visibleGridCanCoverPartOfTheGlobalGrid() throws {
+        var paper = Paper()   // A4: 38 × 55 cells
+        paper.grid.startColumn = 2
+        paper.grid.startRow = 6
+        paper.grid.skipEndColumns = 1
+        paper.grid.skipEndRows = 3
+        let v = try #require(PaperRenderer.visibleCells(paper, PaperRenderer.layout(paper)))
+        #expect(v.c0 == 2 && v.c1 == 37)
+        #expect(v.r0 == 6 && v.r1 == 52)
+    }
+
+    @Test func overlappingOffsetsHideTheGrid() {
+        var paper = Paper()
+        paper.grid.startRow = 40
+        paper.grid.skipEndRows = 30
+        #expect(PaperRenderer.visibleCells(paper, PaperRenderer.layout(paper)) == nil)
+    }
+
+    @Test func snappingStillUsesTheGlobalGrid() {
+        var paper = Paper()
+        paper.grid.startColumn = 10
+        let p = PaperRenderer.snap(CGPoint(x: 12.4, y: 13.9), in: paper)
+        #expect(abs(p.x - 10) < 0.001)
+    }
+}
+
+struct NewFieldsLoadingTests {
+    @Test func olderFilesGetDefaultsForNewSettings() throws {
+        let json = #"{"grid":{"style":"Squares"},"shapes":[{"kind":"Rectangle","start":[0,0],"end":[10,10]}]}"#
+        let p = try JSONDecoder().decode(Paper.self, from: Data(json.utf8))
+        #expect(p.grid.lineStyle == .solid)
+        #expect(p.grid.startColumn == 0 && p.grid.skipEndRows == 0)
+        #expect(!p.grid.subgrid.enabled)
+        #expect(p.shapes[0].sides.all)
+        #expect(p.shapes[0].innerGrid.style == .none)
+    }
+
+    @Test func newSettingsRoundTripAndAreClamped() throws {
+        var paper = Paper()
+        paper.grid.subgrid.enabled = true
+        paper.grid.subgrid.divisions = 4
+        paper.grid.lineStyle = .dashed
+        var box = PaperShape(kind: .rectangle, start: .zero, end: CGPoint(x: 20, y: 20), lineStyle: .dotted)
+        box.sides.top = false
+        box.innerGrid.style = .lined
+        paper.shapes = [box]
+        let back = try JSONDecoder().decode(Paper.self, from: JSONEncoder().encode(paper))
+        #expect(back == paper)
+
+        let bad = #"{"grid":{"subgrid":{"enabled":true,"divisions":99},"startColumn":-4}}"#
+        let clamped = try JSONDecoder().decode(Paper.self, from: Data(bad.utf8))
+        #expect(clamped.grid.subgrid.divisions == Limits.subdivisions.upperBound)
+        #expect(clamped.grid.startColumn == 0)
+    }
+}
+
+struct LineStyleTests {
+    @Test func dashedAndDottedHaveDashPatterns() {
+        #expect(LineStyle.solid.stroke(width: 1, scale: 2).dash.isEmpty)
+        #expect(LineStyle.dashed.stroke(width: 1, scale: 2).dash.count == 2)
+        let dotted = LineStyle.dotted.stroke(width: 1, scale: 2)
+        #expect(dotted.dash.first == 0 && dotted.lineCap == .round)
+    }
+
+    @Test func shapesWithAnInnerGridAreClickableInside() {
+        var box = PaperShape(kind: .rectangle, start: .zero, end: CGPoint(x: 100, y: 100))
+        #expect(!box.contains(CGPoint(x: 50, y: 50), tolerance: 1))
+        box.innerGrid.style = .squares
+        #expect(box.contains(CGPoint(x: 50, y: 50), tolerance: 1))
+    }
+}

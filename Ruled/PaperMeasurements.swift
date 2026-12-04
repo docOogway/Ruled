@@ -18,10 +18,13 @@ extension PaperRenderer {
         let bg = paper.color.color
         let g = paper.grid
         let l = layout(paper, sizeMM: sizeMM)
-        let rowGrid = g.style.isRectangular && l.cols > 0 && l.rows > 0
+        // Row/column grids: the visible part of the global grid.
+        let v = g.style.isRectangular ? visibleCells(paper, l) : nil
+        let rowGrid = v != nil
         let patternGrid = g.style != .none && !g.style.isRectangular
-        // Where the grid starts (mm): whole cells for row/column grids, the margins for patterns.
-        let startX = rowGrid ? l.originX : g.marginHMM, startY = rowGrid ? l.originY : g.marginVMM
+        // Where the grid starts (mm): the visible cells for row/column grids, the margins for patterns.
+        let startX = v.map { l.originX + CGFloat($0.c0) * l.stepX } ?? g.marginHMM
+        let startY = v.map { l.originY + CGFloat($0.r0) * l.stepY } ?? g.marginVMM
         let hasGrid = rowGrid || patternGrid
         let topY = hasGrid ? max(8, startY * scale / 2) : 10
         let leftX = hasGrid ? max(8, startX * scale / 2) : 10
@@ -34,8 +37,8 @@ extension PaperRenderer {
 
         // Margins from the grid's bottom-right corner, and the cell count / patterned area.
         if hasGrid {
-            let gx = rowGrid ? l.originX + CGFloat(l.cols) * l.stepX : sizeMM.width - g.marginHMM
-            let gy = rowGrid ? l.originY + CGFloat(l.rows) * l.stepY : sizeMM.height - g.marginVMM
+            let gx = v.map { l.originX + CGFloat($0.c1) * l.stepX } ?? sizeMM.width - g.marginHMM
+            let gy = v.map { l.originY + CGFloat($0.r1) * l.stepY } ?? sizeMM.height - g.marginVMM
             let corner = CGPoint(x: gx * scale, y: gy * scale)
             // Offset the two margin arrows away from the corner (about 2.5 cells) so they don't meet.
             let upY = corner.y - max(18, 2.5 * l.stepY * scale)
@@ -48,7 +51,8 @@ extension PaperRenderer {
             if patternGrid {
                 cells = "AREA " + mm(gx - g.marginHMM) + " × " + mm(gy - g.marginVMM) + " MM"
             } else {
-                cells = g.style == .lined ? "\(l.rows) ROWS" : "\(l.cols) COLS × \(l.rows) ROWS"
+                let cols = v.map { $0.c1 - $0.c0 } ?? 0, rows = v.map { $0.r1 - $0.r0 } ?? 0
+                cells = g.style == .lined ? "\(rows) ROWS" : "\(cols) COLS × \(rows) ROWS"
             }
             label(&context, cells, at: CGPoint(x: size.width / 2, y: min(size.height - 9, (corner.y + size.height) / 2)),
                   ink, bg)

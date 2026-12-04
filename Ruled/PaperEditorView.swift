@@ -26,6 +26,7 @@ struct PaperCanvas: View, Animatable {
     let draft: PaperShape?
     let marqueeMM: CGRect?
     let showRulers: Bool
+    let showGlobalGrid: Bool
 
     var animatableData: AnimatablePair<CGFloat, CGFloat> {
         get { AnimatablePair(sizeMM.width, sizeMM.height) }
@@ -34,8 +35,8 @@ struct PaperCanvas: View, Animatable {
 
     var body: some View {
         Canvas { context, size in
-            PaperRenderer.draw(paper, in: &context, size: size, forScreen: true, sizeMM: sizeMM,
-                               selection: selection, draft: draft)
+            PaperRenderer.draw(paper, in: &context, size: size, forScreen: true, showGlobalGrid: showGlobalGrid,
+                               sizeMM: sizeMM, selection: selection, draft: draft)
             let scale = size.width / sizeMM.width
             if let m = marqueeMM {
                 let r = m.applying(CGAffineTransform(scaleX: scale, y: scale))
@@ -59,6 +60,7 @@ struct PaperEditorView: View {
     @State private var tool: Tool = .select
     @State private var snapToGrid = true
     @State private var showRulers = false
+    @State private var showGlobalGrid = false
     @State private var selection: Set<UUID> = []
     @State private var draft: PaperShape? = nil
     @State private var marquee: (start: CGPoint, current: CGPoint, additive: Bool)? = nil
@@ -87,7 +89,8 @@ struct PaperEditorView: View {
         HStack(spacing: 0) {
             canvas
             Divider()
-            PaperSidebar(paper: $document.paper, selection: $selection, defaults: $defaults)
+            PaperSidebar(paper: $document.paper, selection: $selection, defaults: $defaults,
+                         showGlobalGrid: $showGlobalGrid)
                 .frame(width: 290)
         }
         .toolbar { toolbar }
@@ -120,7 +123,7 @@ struct PaperEditorView: View {
             let paperMM = paper.sizeMM
             let scale = max(0.5, min((geo.size.width - 48) / paperMM.width, (geo.size.height - 48) / paperMM.height))
             PaperCanvas(sizeMM: paperMM, paper: displayedPaper, selection: selection, draft: draft,
-                        marqueeMM: marqueeRect, showRulers: showRulers)
+                        marqueeMM: marqueeRect, showRulers: showRulers, showGlobalGrid: showGlobalGrid)
                 .frame(width: paperMM.width * scale, height: paperMM.height * scale)
                 .animation(.snappy(duration: 0.35), value: paperMM)
                 .shadow(color: .black.opacity(0.25), radius: 8, y: 2)
